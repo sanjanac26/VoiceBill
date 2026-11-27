@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceBill — Voice Utility & Clinic Assistant</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f4f6fb; color: #151922; padding: 20px; }
+    .app { max-width: 680px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.07); }
+    h1 { margin: 0 0 6px; font-size: 26px; }
+    .sub { color: #556070; margin: 0 0 18px; font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+    select, button { padding: 10px 14px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 14px; cursor: pointer; background: #fff; }
+    .mic-btn { background: #2563eb; color: #fff; border: none; font-weight: 600; padding: 14px 20px; font-size: 15px; }
+    .mic-btn.listening { background: #dc2626; }
+    .btn-confirm { background: #16a34a; color: #fff; border: none; font-weight: 600; }
+    .btn-cancel { background: #e2e8f0; color: #1e293b; border: none; }
+    .btn-soft { background: #f1f5f9; color: #1e293b; font-size: 13px; padding: 8px 12px; }
+    .card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-top: 14px; background: #fafbff; }
+    .status { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0e7ff; color: #1d4ed8; margin-bottom: 10px; }
+    .warn { background: #fef3c7; color: #92400e; }
+    .ok { background: #dcfce7; color: #166534; }
+    .receipt { border-left: 4px solid #16a34a; background: #f0fdf4; padding: 14px; border-radius: 8px; margin-top: 12px; }
+    ul { margin: 8px 0 0; padding-left: 18px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>VoiceBill</h1>
+    <p class="sub">Bolun electricity/water bill bhara ani clinic appointment book kara.</p>
+
+    <div class="row">
+      <label for="lang"><strong>Language:</strong></label>
+      <select id="lang">
+        <option value="en-IN">English (India)</option>
+        <option value="hi-IN">Hindi (हिन्दी)</option>
+        <option value="mr-IN">Marathi (मराठी)</option>
+      </select>
+      <span id="stateBadge" class="status">Idle</span>
+    </div>
+
+    <div class="row">
+      <button id="micBtn" class="mic-btn">Bolayla Dabaa (Mic)</button>
+      <button class="btn-soft" onclick="simulateInput('Pay my electricity bill')">Sample: Electricity Bill</button>
+      <button class="btn-soft" onclick="simulateInput('Book a clinic visit tomorrow morning')">Sample: Clinic Slot</button>
+      <button class="btn-soft" onclick="simulateNoise()">Test Noise / Unclear</button>
+    </div>
+
+    <div class="card">
+      <div><strong>Aiklele Vaky (Transcript):</strong> <span id="transcript">—</span></div>
+      <div id="feedback" style="margin-top:10px; font-weight:500;">Mic dabaa kiva sample button vapra.</div>
+      <div id="actionArea" style="margin-top:14px;"></div>
+    </div>
+
+    <div id="historyCard" class="card" style="display:none;">
+      <strong>Completed History</strong>
+      <ul id="historyList"></ul>
+    </div>
+  </div>
+
+  <script>
+    const stateBadge = document.getElementById("stateBadge");
+    const transcriptEl = document.getElementById("transcript");
+    const feedbackEl = document.getElementById("feedback");
+    const actionArea = document.getElementById("actionArea");
+    const micBtn = document.getElementById("micBtn");
+    const langSelect = document.getElementById("lang");
+    const historyCard = document.getElementById("historyCard");
+    const historyList = document.getElementById("historyList");
+
+    let pendingAction = null;
+
+    function speak(text) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = langSelect.value;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function setState(label, cls = "") {
+      stateBadge.textContent = label;
+      stateBadge.className = "status " + cls;
+    }
+
+    function simulateNoise() {
+      setState("Retry (Noise)", "warn");
+      transcriptEl.textContent = "[Background noise / low confidence]";
+      const msg = "Aawaj spashta aala nahi kiva confidence kami ahe. Krupaya punha bola kiva khalil option nivda.";
+      feedbackEl.textContent = msg;
+      speak(msg);
+      actionArea.innerHTML = `
+        <button class="btn-soft" onclick="simulateInput('Pay my electricity bill')">Did you mean: Electricity Bill (₹1,240)?</button>
+        <button class="btn-soft" onclick="simulateInput('Book a clinic visit tomorrow morning')">Did you mean: Clinic Morning Slot?</button>
+      `;
+    }
+
+    function simulateInput(spokenText) {
+      transcriptEl.textContent = spokenText;
+      const lower = spokenText.toLowerCase();
+
+      if (lower.includes("clinic") || lower.includes("doctor") || lower.includes("slot") || lower.includes("davakhana")) {
+        pendingAction = {
+          type: "Clinic Appointment",
+          detail: "Dr. Deshmukh Clinic — Tomorrow 10:30 AM (Fee ₹300)",
+          amount: "₹300"
+        };
+      } else {
+        pendingAction = {
+          type: "Electricity Bill",
+          detail: "MSEDCL Consumer #88412 — Due Tomorrow (₹1,240)",
+          amount: "₹1,240"
+        };
+      }
+
+      setState("Confirming", "warn");
+      const askText = `Me he samajlo: ${pendingAction.detail}. Confirm karayche ka?`;
+      feedbackEl.textContent = askText;
+      speak(askText);
+
+      actionArea.innerHTML = `
+        <button class="btn-confirm" onclick="confirmAction()">Yes, Confirm</button>
+        <button class="btn-cancel" onclick="cancelAction()">Cancel</button>
+      `;
+    }
+
+    function confirmAction() {
+      if (!pendingAction) return;
+      setState("Completed", "ok");
+      const refId = "VB" + Math.floor(100000 + Math.random() * 900000);
+      const doneText = `${pendingAction.type} complete zale! Ref ID: ${refId}.`;
+      feedbackEl.textContent = doneText;
+      speak(doneText);
+
+      actionArea.innerHTML = `
+        <div class="receipt">
+          <strong>Confirmation Receipt</strong><br/>
+          Service: ${pendingAction.type}<br/>
+          Details: ${pendingAction.detail}<br/>
+          Reference ID: <strong>${refId}</strong>
+        </div>
+      `;
+
+      historyCard.style.display = "block";
+      const li = document.createElement("li");
+      li.textContent = `${pendingAction.type} — ${pendingAction.detail} (${refId})`;
+      historyList.prepend(li);
+      pendingAction = null;
+    }
+
+    function cancelAction() {
+      pendingAction = null;
+      setState("Idle");
+      const msg = "Action cancel keli ahe. Navin task sathi mic dabaa.";
+      feedbackEl.textContent = msg;
+      speak(msg);
+      actionArea.innerHTML = "";
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const recognition = new SpeechRecognition();
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      micBtn.addEventListener("click", () => {
+        recognition.lang = langSelect.value;
+        setState("Listening", "");
+        micBtn.classList.add("listening");
+        micBtn.textContent = "Aikat ahe... Bola";
+        recognition.start();
+      });
+
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        const conf = event.results[0][0].confidence || 0.8;
+        if (conf < 0.45) {
+          simulateNoise();
+        } else {
+          simulateInput(text);
+        }
+      };
+
+      recognition.onerror = () => {
+        simulateNoise();
+      };
+
+      recognition.onend = () => {
+        micBtn.classList.remove("listening");
+        micBtn.textContent = "Bolayla Dabaa (Mic)";
+      };
+    } else {
+      micBtn.addEventListener("click", () => {
+        simulateInput("Pay my electricity bill");
+      });
+    }
+  </script>
+</body>
+</html>
